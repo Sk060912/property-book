@@ -1,0 +1,119 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Property Book</title>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,500&family=Jost:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#f7f2e6;--ink:#17261f;--green:#17362b;--gold:#b0904f;--card:#fffcf4}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#0f1f19;--ink:#f1ebdd;--green:#24503f;--card:#173027}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:300 16px/1.6 Jost,sans-serif;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+main{max-width:720px;margin:auto;padding:16px}h1,h2,h3{font-family:'Bodoni Moda',serif;font-weight:500;line-height:1.15;margin:.6em 0}
+a{color:inherit}input,select,textarea{width:100%;padding:11px;border:1px solid var(--gold);background:var(--card);color:var(--ink);font:inherit;margin:2px 0 10px}
+input[type=checkbox]{width:auto;margin-right:8px}
+button,.btn{background:var(--green);color:#f7f2e6;border:1px solid var(--gold);padding:10px 16px;font:400 15px Jost,sans-serif;cursor:pointer;text-decoration:none;display:inline-block;margin:3px 2px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+.book{aspect-ratio:3/4;position:relative;background:var(--green) center/cover;border-left:8px solid var(--gold);color:#fff;text-decoration:none;display:flex;align-items:flex-end;padding:12px;overflow:hidden}
+.book div{position:relative;z-index:1}.book:after{content:"";position:absolute;inset:30% 0 0;background:linear-gradient(transparent,#000c)}
+.cover{aspect-ratio:3/4;max-height:75vh;width:100%}.cover h1{font-size:2.4rem}
+.media{width:100%;display:block;margin-bottom:10px}dl{display:grid;grid-template-columns:1fr 1fr;gap:8px}dt{color:var(--gold)}dd{margin:0}
+nav{display:flex;justify-content:space-between;align-items:center;margin-top:20px;border-top:1px solid var(--gold);padding-top:8px}
+#full{position:fixed;inset:0;background:#000e;display:none;z-index:9}#full img{width:100%;height:100%;object-fit:contain}
+</style></head><body><main id="app">Loading…</main><div id="full" onclick="this.style.display='none'"><img alt="Full photograph"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script>
+<script>
+const app=document.getElementById('app');
+if(!window.supabase||typeof PB=='undefined'||PB.url.includes('YOUR-')){app.innerHTML='<h1>Setup needed</h1><p>'+(!window.supabase?'The Supabase library did not load. Check your internet connection.':'Add your Supabase URL and anon key to config.js, and keep it in the same folder as index.html.')+'</p>';throw Error('setup')}
+const sb=supabase.createClient(PB.url,PB.key);
+const $=s=>app.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const inr=n=>n==null?'Price on request':'₹'+Number(n).toLocaleString('en-IN');
+const SQFT={sqft:1,sqm:10.7639,acre:43560,guntha:1089};
+const SECTIONS=['Cover','Photographs','Interior','Exterior','Drone photos','Videos','Walkthrough','Drone footage','Documents'];
+const ok=r=>{if(r.error)throw r.error;return r.data};
+const isVid=p=>/\.(mp4|mov|webm)$/i.test(p);
+async function sign(ms){if(!ms.length)return ms;const d=ok(await sb.storage.from('media').createSignedUrls(ms.map(m=>m.path),3600));return ms.map((m,i)=>({...m,url:d[i].signedUrl}))}
+
+// field: [key,label,type or options]
+const F={General:[['title','Title'],['category','Category',['Plot','Villa','Flat']],['status','Status',['Draft','Available','Reserved','Sold']],['description','Description','area'],['highlights','Main selling points','area']],
+Location:[['state','State'],['district','District'],['city','City'],['locality','Locality'],['address','Full address','area'],['maps_url','Google Maps link','url'],['gps','GPS (lat, lng)'],['landmarks','Nearby landmarks and connectivity','area']],
+Specifications:[['area','Total / plot area','number'],['area_unit','Area unit',Object.keys(SQFT)],['built_up','Built-up area (sq ft)','number'],['carpet','Carpet area (sq ft)','number'],['bedrooms','Bedrooms','number'],['bathrooms','Bathrooms','number'],['floors','Floors','number'],['facing','Facing'],['road_access','Road access'],['amenities','Amenities (comma separated: Parking, Garden…)']],
+'Public price and contact':[['price','Asking price (₹)','number'],['show_price','Show price publicly','check'],['extra_charges','Additional charges'],['contact_phone','Public WhatsApp number with 91','tel'],['contact_email','Public email','email']]};
+const P={'Private: never shown to clients':[['owner_name','Owner name'],['owner_phone','Owner phone','tel'],['owner_email','Owner email','email'],['broker','Broker / contact person'],['owner_price','Owner’s expected price (₹)','number'],['negotiation','Negotiation flexibility'],['brokerage','Brokerage (% or amount)'],['notes','Internal notes','area']]};
+
+const form=(groups,v)=>Object.entries(groups).map(([g,fs])=>`<h3>${g}</h3>`+fs.map(([k,l,t])=>{const x=esc(Array.isArray(v[k])?v[k].join(', '):v[k]);
+ if(t=='check')return `<label><input type="checkbox" name="${k}" ${v[k]!==false?'checked':''}>${l}</label>`;
+ const c=Array.isArray(t)?`<select name="${k}">${t.map(o=>`<option ${o==v[k]?'selected':''}>${o}</option>`).join('')}</select>`:t=='area'?`<textarea name="${k}" rows="3">${x}</textarea>`:`<input name="${k}" type="${t||'text'}" step="any" value="${x}" ${k=='title'?'required':''}>`;
+ return `<label>${l}${c}</label>`}).join('')).join('');
+const read=(f,groups)=>Object.fromEntries(Object.values(groups).flat().map(([k,,t])=>{const e=f.elements[k];let v=t=='check'?e.checked:e.value.trim()||null;if(t=='number'&&v!=null)v=+v;if(k=='amenities')v=v?v.split(',').map(s=>s.trim()).filter(Boolean):[];return[k,v]}));
+
+async function login(){app.innerHTML=`<h1>Property Book</h1><form><input name="e" type="email" placeholder="Email" required><input name="p" type="password" placeholder="Password" required><button>Sign in</button></form>`;
+ $('form').onsubmit=async e=>{e.preventDefault();const f=e.target.elements;const r=await sb.auth.signInWithPassword({email:f.e.value,password:f.p.value});r.error?alert(r.error.message):route()}}
+
+async function home(){const all=ok(await sb.from('properties').select('*,property_media(path,section,is_cover)').order('created_at',{ascending:false}));
+ const covers=await sign(all.map(p=>p.property_media.find(m=>m.is_cover)||p.property_media.find(m=>!isVid(m.path)&&m.section!='Documents')).filter(Boolean));
+ app.innerHTML=`<h1>Property Book</h1><p>${['Available','Reserved','Sold','Draft'].map(s=>`${s}: <b>${all.filter(p=>!p.archived&&p.status==s).length}</b>`).join(' &nbsp; ')} &nbsp; Total: <b>${all.filter(p=>!p.archived).length}</b></p>
+ <a class="btn" href="#/edit/new">Add property</a><button id="out">Sign out</button><input id="q" placeholder="Search name, ID or location">
+ <select id="c"><option value="">All categories</option><option>Plot</option><option>Villa</option><option>Flat</option><option>Archived</option></select>
+ <select id="s"><option value="new">Newest first</option><option value="low">Price: low to high</option><option value="high">Price: high to low</option></select><div class="grid"></div>`;
+ const draw=()=>{const q=$('#q').value.toLowerCase(),c=$('#c').value,s=$('#s').value;
+  let l=all.filter(p=>(c=='Archived'?p.archived:!p.archived&&(!c||p.category==c))&&[p.title,p.code,p.city,p.locality].join(' ').toLowerCase().includes(q));
+  if(s!='new')l.sort((a,b)=>((a.price||0)-(b.price||0))*(s=='low'?1:-1));else l.sort((a,b)=>b.created_at.localeCompare(a.created_at));
+  $('.grid').innerHTML=l.map(p=>{const m=covers.find(m=>p.property_media.some(x=>x.path==m.path));return `<a class="book" href="#/book/${p.id}" style="${m?`background-image:url('${m.url}')`:''}"><div><h3>${esc(p.title)}</h3>${esc(p.code)}, ${p.category}<br>${esc(p.locality||p.city)}<br>${inr(p.price)}<br>${p.status}</div></a>`}).join('')||'<p>No properties here. Add one, or change the search.</p>'};
+ $('#q').oninput=$('#c').onchange=$('#s').onchange=draw;draw();$('#out').onclick=async()=>{await sb.auth.signOut();route()}}
+
+async function edit(id){const isNew=id=='new';const p=isNew?{}:ok(await sb.from('properties').select('*').eq('id',id).single());
+ const pv=isNew?{}:ok(await sb.from('property_private').select('*').eq('property_id',id).maybeSingle())||{};
+ const media=isNew?[]:await sign(ok(await sb.from('property_media').select('*').eq('property_id',id).order('created_at')));
+ app.innerHTML=`<a href="#/${isNew?'':'book/'+id}">Back</a><h1>${isNew?'New property':esc(p.title)}</h1><form>${form(F,p)}${form(P,pv)}<button>Save property</button></form>
+ ${isNew?'<p>Save first, then add photos and videos.</p>':`<h2>Media</h2><select id="sec">${SECTIONS.map(s=>`<option>${s}</option>`).join('')}</select><label><input type="checkbox" id="pub">Approve for public book</label><input type="file" id="files" multiple accept="image/*,video/mp4,video/quicktime,video/webm,application/pdf"><p id="prog"></p>
+ ${media.map(m=>`<div>${isVid(m.path)?`<video class="media" controls src="${m.url}"></video>`:m.section=='Documents'?`<a href="${m.url}" target="_blank">Open document</a>`:`<img class="media" loading="lazy" src="${m.url}" alt="">`}${m.section} <button data-a="pub" data-i="${m.id}">${m.is_public?'Public: make private':'Private: approve'}</button><button data-a="cov" data-i="${m.id}">${m.is_cover?'Cover ✓':'Set as cover'}</button><button data-a="del" data-i="${m.id}">Delete</button></div>`).join('')}`}`;
+ $('form').onsubmit=async e=>{e.preventDefault();try{const d=read(e.target,F),x=read(e.target,P);
+  const row=ok(await(isNew?sb.from('properties').insert(d):sb.from('properties').update(d).eq('id',id)).select().single());
+  ok(await sb.from('property_private').upsert({property_id:row.id,...x}));alert('Saved');isNew?location.hash='#/edit/'+row.id:route()}catch(err){alert(err.message)}};
+ if(isNew)return;
+ $('#files').onchange=async e=>{const fs=[...e.target.files],section=$('#sec').value,is_public=$('#pub').checked&&section!='Documents',uid=(await sb.auth.getUser()).data.user.id;
+  try{for(const[i,f]of fs.entries()){if(f.size>50*1048576)throw Error(f.name+' is over 50 MB');$('#prog').textContent=`Uploading ${i+1} of ${fs.length}…`;
+   const path=`${uid}/${id}/${crypto.randomUUID()}.${f.name.split('.').pop().toLowerCase()}`;ok(await sb.storage.from('media').upload(path,f));
+   ok(await sb.from('property_media').insert({property_id:id,path,section,is_public,is_cover:section=='Cover'&&!media.some(m=>m.is_cover)&&i==0}))}}catch(err){alert(err.message)}route()};
+ app.querySelectorAll('[data-a]').forEach(b=>b.onclick=async()=>{const m=media.find(m=>m.id==b.dataset.i),t=()=>sb.from('property_media'),a=b.dataset.a;
+  try{if(a=='pub')ok(await t().update({is_public:!m.is_public}).eq('id',m.id));
+  if(a=='cov'){ok(await t().update({is_cover:false}).eq('property_id',id));ok(await t().update({is_cover:true}).eq('id',m.id))}
+  if(a=='del'){if(!confirm('Delete this file permanently?'))return;ok(await sb.storage.from('media').remove([m.path]));ok(await t().delete().eq('id',m.id))}route()}catch(err){alert(err.message)}})}
+
+function book(p,media,owner){const imgs=media.filter(m=>!isVid(m.path)&&m.section!='Documents'),cover=imgs.find(m=>m.is_cover)||imgs[0];
+ const dl=a=>'<dl>'+a.filter(x=>x[1]||x[1]===0).map(([k,v])=>`<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')+'</dl>';
+ const where=[p.address,p.locality,p.city,p.district,p.state].filter(Boolean).join(', ');
+ const map=/^https:\/\//.test(p.maps_url)?p.maps_url:'https://maps.google.com/?q='+encodeURIComponent(p.gps||where);
+ const pages=[`<div class="book cover" style="${cover?`background-image:url('${cover.url}')`:''}"><div><h1>${esc(p.title)}</h1>${esc([p.locality,p.city].filter(Boolean).join(', '))}<br>${esc(p.code)}</div></div>`,
+ `<h2>Introduction</h2><p>${esc(p.description)}</p><p style="white-space:pre-line">${esc(p.highlights)}</p>`,
+ `<h2>Gallery</h2>${imgs.map(m=>`<img class="media zoom" loading="lazy" src="${m.url}" alt="${m.section}">`).join('')||'<p>Photographs are coming soon.</p>'}`,
+ `<h2>Video</h2>${media.filter(m=>isVid(m.path)).map(m=>`<h3>${m.section}</h3><video class="media" controls playsinline preload="metadata" src="${m.url}"></video>`).join('')||'<p>Videos are coming soon.</p>'}`,
+ `<h2>Specifications</h2>${dl([['Total area',p.area&&p.area+' '+p.area_unit],['Built-up (sq ft)',p.built_up],['Carpet (sq ft)',p.carpet],['Bedrooms',p.bedrooms],['Bathrooms',p.bathrooms],['Floors',p.floors],['Facing',p.facing],['Road access',p.road_access],['Amenities',(p.amenities||[]).join(', ')]])}`,
+ `<h2>Investment</h2><h1>${inr(p.price)}</h1>${dl([['Per sq ft of total area',p.price&&p.area&&inr(Math.round(p.price/(p.area*SQFT[p.area_unit])))],['Additional charges',p.extra_charges]])}`,
+ `<h2>Location</h2><p>${esc(where)}</p><p style="white-space:pre-line">${esc(p.landmarks)}</p><iframe class="media" height="280" title="Map" src="https://maps.google.com/maps?q=${encodeURIComponent(p.gps||where)}&output=embed"></iframe><a class="btn" target="_blank" rel="noopener" href="${esc(map)}">Open in Google Maps</a>`,
+ `<h2>Enquire</h2>${p.contact_phone?`<a class="btn" href="https://wa.me/${p.contact_phone.replace(/\D/g,'')}?text=${encodeURIComponent('I am interested in '+p.title)}">WhatsApp</a>`:''}${p.contact_email?`<a class="btn" href="mailto:${esc(p.contact_email)}?subject=${encodeURIComponent(p.title)}">Email</a>`:''}${owner?'<p>Clients see the enquiry form here.</p>':'<form id="enq"><input name="n" placeholder="Your name" required><input name="ph" type="tel" placeholder="Phone" required><textarea name="msg" placeholder="Message" maxlength="1000"></textarea><button>Send enquiry</button></form>'}`];
+ if(owner)pages.push(owner);
+ let i=0;const draw=()=>{app.innerHTML=(owner?'<a href="#/">Library</a>':'')+pages[i]+`<nav><button id="prev" ${i?'':'disabled'}>Previous</button><span>${i+1} / ${pages.length}</span><button id="next" ${i<pages.length-1?'':'disabled'}>Next</button></nav>`;
+  $('#prev').onclick=()=>{i--;draw()};$('#next').onclick=()=>{i++;draw()};
+  app.querySelectorAll('.zoom').forEach(z=>z.onclick=()=>{const f=document.getElementById('full');f.firstChild.src=z.src;f.style.display='block'});
+  const e=$('#enq');if(e)e.onsubmit=async ev=>{ev.preventDefault();const f=e.elements;const r=await sb.rpc('enquire',{t:p.token,n:f.n.value,ph:f.ph.value,msg:f.msg.value});if(r.error)return alert(r.error.message);e.innerHTML='<p>Enquiry sent. We will contact you.</p>'};
+  if(owner&&i==pages.length-1)manage(p)};draw()}
+
+function manage(p){const url=location.href.split('#')[0]+'#/p/'+p.public_token,text=`${p.title}, ${p.locality||p.city||''}. ${p.show_price?inr(p.price):'Price on request'}. View the property book:`,e=encodeURIComponent;
+ $('#share').innerHTML=p.published&&!p.archived?`<p style="word-break:break-all">${url}</p><button id="copy">Copy link</button><a class="btn" href="https://wa.me/?text=${e(text+' '+url)}">WhatsApp</a><a class="btn" href="mailto:?subject=${e(p.title)}&body=${e(text+'\n'+url)}">Email</a><a class="btn" target="_blank" href="https://www.linkedin.com/sharing/share-offsite/?url=${e(url)}">LinkedIn</a>`:'<p>Publish to get a shareable link.</p>';
+ const c=$('#copy');if(c)c.onclick=()=>navigator.clipboard.writeText(url).then(()=>c.textContent='Copied');
+ const set=async v=>{const r=await sb.from('properties').update(v).eq('id',p.id);r.error?alert(r.error.message):route()};
+ $('#publish').onclick=()=>set({published:!p.published});$('#arch').onclick=()=>{if(confirm(p.archived?'Restore this property?':'Archive and hide this property?'))set({archived:!p.archived,published:false})}}
+
+async function internal(id){const p=ok(await sb.from('properties').select('*').eq('id',id).single());
+ const v=ok(await sb.from('property_private').select('*').eq('property_id',id).maybeSingle())||{};
+ const media=await sign(ok(await sb.from('property_media').select('*').eq('property_id',id).order('created_at')));
+ const enq=ok(await sb.from('property_enquiries').select('*').eq('property_id',id).order('created_at',{ascending:false}));
+ book(p,media,`<h2>Manage</h2><a class="btn" href="#/edit/${id}">Edit details and media</a><button id="publish">${p.published?'Unpublish':'Publish'}</button><button id="arch">${p.archived?'Restore':'Archive'}</button><div id="share"></div>
+ <h3>Private details</h3>${Object.values(P)[0].map(([k,l])=>`<p>${l}: ${esc(v[k]||'Not added')}</p>`).join('')}
+ <h3>Documents</h3>${media.filter(m=>m.section=='Documents').map((m,i)=>`<p><a href="${m.url}" target="_blank">Document ${i+1}</a></p>`).join('')||'<p>None yet.</p>'}
+ <h3>Enquiries</h3>${enq.map(x=>`<p>${esc(x.name)}, ${esc(x.phone)}<br>${esc(x.message)}</p>`).join('')||'<p>None yet.</p>'}`)}
+
+async function route(){const[,view,id]=location.hash.split('/');app.textContent='Loading…';try{
+ if(view=='p'){const p=ok(await sb.rpc('public_book',{t:id}));if(!p)return app.textContent='This property book is not available.';return book({...p,token:id},await sign(p.media))}
+ if(!(await sb.auth.getSession()).data.session)return login();
+ await(view=='edit'?edit(id):view=='book'?internal(id):home())}catch(e){app.innerHTML=`<p>Could not load: ${esc(e.message)}</p><a href="#/">Go to library</a>`}}
+onhashchange=route;route();
+</script></body></html>
